@@ -10,3 +10,5 @@
 
 * While a cell runs, the panel follows: R sends what changed after each
   top-level expression, if the panel is visible.
+
+* Promises and active bindings show their code, still without evaluating them.
