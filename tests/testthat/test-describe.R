@@ -1,0 +1,176 @@
+test_that("promises, active bindings and missing arguments aren't evaluated", {
+  f <- function(given, missing, ...) environment()
+  env <- f(stop("evaluated"))
+  makeActiveBinding("active", function() stop("evaluated"), env)
+  variables <- describe_children(env, hidden = TRUE)$variables
+  expect_identical(
+    vapply(variables, `[[`, "", "kind"),
+    c("dots", "active", "promise", "missing")
+  )
+  for (name in c("...", "active", "given", "missing", "nothing")) {
+    expect_null(resolve_path(env, name))
+  }
+  expect_true(rlang::env_binding_are_lazy(env, "given"))
+})
+
+test_that("listing variables doesn't make R copy them when they change", {
+  env <- new.env()
+  address <- function() rlang::obj_address(.subset2(env, "x"))
+  evalq(x <- as.numeric(1:3), env)
+  evalq(x[1] <- 0, env)
+  before <- address()
+  describe_children(env)
+  evalq(x[2] <- 0, env)
+  expect_identical(address(), before)
+})
+
+test_that("vectors have a type and their first elements", {
+  expect_identical(described(1:3)$type, "int [3]")
+  expect_identical(described(1:3)$value, "1 2 3")
+  expect_identical(described(1:3)$kind, "vector")
+  expect_null(described(1:3)$truncated)
+
+  long <- described(1:1e6 + 0)
+  expect_identical(long$type, "dbl [1000000]")
+  expect_true(long$truncated)
+
+  expect_identical(described(pi)$value, "3.1416")
+  expect_identical(described(pi)$type, "dbl")
+  expect_identical(described("a\"b")$value, "\"a\\\"b\"")
+  expect_identical(described(NA_character_)$value, "NA")
+  expect_identical(described(character())$type, "chr [0]")
+  expect_identical(described(NULL)$kind, "null")
+  expect_identical(described(factor(c("u", "v")))$value, "u v")
+  expect_identical(described(as.Date("2026-12-29"))$value, "2026-12-29")
+  expect_identical(
+    described(as.POSIXlt("2026-12-29", tz = "UTC"))$value,
+    "2026-12-29"
+  )
+})
+
+test_that("each kind is what frontends expect", {
+  kind <- function(x) described(x)$kind
+  expect_identical(kind(TRUE), "boolean")
+  expect_identical(kind(1L), "number")
+  expect_identical(kind("a"), "string")
+  expect_identical(kind(raw(1)), "bytes")
+  expect_identical(kind(list(1)), "list")
+  expect_identical(kind(mtcars), "table")
+  expect_identical(kind(matrix(1:4, 2)), "table")
+  expect_identical(kind(sum), "function")
+  expect_identical(kind(new.env()), "environment")
+  expect_identical(kind(quote(a + b)), "code")
+  expect_identical(kind(y ~ x), "code")
+  expect_identical(kind(structure(list(1), class = "a")), "object")
+})
+
+test_that("text is valid, on one line and bounded", {
+  expect_identical(described("\xff")$value, "\"<ff>\"")
+  long <- described(strrep("x", 1e5))
+  expect_identical(nchar(long$value), 100L)
+  expect_true(long$truncated)
+  f <- function(
+    x,
+    y = {
+      1
+    }
+  ) {
+    NULL
+  }
+  expect_identical(described(f)$value, "function(x, y = { 1 })")
+  expect_identical(described(sum)$value, "function(..., na.rm = FALSE)")
+})
+
+test_that("lists and data frames hold their elements", {
+  x <- list(a = 1, "b", c = 1:3, d = quote(u + v))
+  expect_identical(described(x)$value, "a = 1, \"b\", c = int [3], d = u + v")
+  expect_identical(
+    held(x),
+    c("a dbl 1", "[[2]] chr \"b\"", "c int [3] 1 2 3", "d call u + v")
+  )
+  df <- data.frame(x = 1:2, y = c("a", "b"))
+  expect_identical(described(df)$type, "data.frame [2 \u00d7 2]")
+  expect_identical(described(df)$value, "x, y")
+  expect_identical(held(df), c("x int [2] 1 2", "y chr [2] \"a\" \"b\""))
+})
+
+test_that("vectors hold their elements, and matrices their columns", {
+  expect_false(described(1)$has_children)
+  expect_identical(held(1), character())
+  expect_identical(held(c(a = 1, 2)), c("a dbl 1", "[2] dbl 2"))
+  expect_identical(
+    held(factor(c("u", "v"))),
+    c("[1] factor u", "[2] factor v")
+  )
+  m <- matrix(1:4, 2, dimnames = list(NULL, c("a", "")))
+  expect_identical(held(m), c("a int [2] 1 2", "[, 2] int [2] 3 4"))
+  expect_identical(resolve_path(m, "2"), list(3:4))
+  expect_null(resolve_path(m, "3"))
+})
+
+test_that("a class's own methods aren't trusted", {
+  registerS3method("length", "jv_bad", function(x) stop("length"))
+  registerS3method("[[", "jv_bad", function(x, i) stop("[["))
+  registerS3method("names", "jv_bad", function(x) stop("names"))
+  registerS3method("format", "jv_bad", function(x, ...) stop("format"))
+  x <- structure(list(a = 1), class = "jv_bad")
+  expect_identical(described(x)$type, "jv_bad")
+  expect_identical(held(x), "a dbl 1")
+  y <- structure(1:3, class = "jv_bad")
+  expect_identical(described(y)$kind, "other")
+  expect_identical(described(y)$type, "jv_bad")
+})
+
+test_that("S4, S7, R6 and reference class objects hold their fields", {
+  env <- environment()
+  methods::setClass("JvS4", slots = c(k = "numeric"), where = env)
+  s4 <- methods::new("JvS4", k = 1)
+  expect_identical(described(s4)$kind, "object")
+  expect_identical(held(s4), "k dbl 1")
+  expect_identical(resolve_path(s4, "k"), list(1))
+
+  JvRef <- methods::setRefClass("JvRef", fields = "u", where = env)
+  expect_identical(held(JvRef$new(u = 1)), "u dbl 1")
+
+  skip_if_not_installed("R6")
+  r6 <- R6::R6Class(
+    "JvR6",
+    public = list(u = 1),
+    active = list(w = function() stop("evaluated")),
+    cloneable = FALSE
+  )$new()
+  expect_identical(described(r6)$type, "JvR6")
+  expect_identical(held(r6), c("u dbl 1", "w active binding"))
+
+  skip_if_not_installed("S7")
+  JvS7 <- S7::new_class(
+    "JvS7",
+    package = NULL,
+    properties = list(
+      a = S7::class_numeric,
+      computed = S7::new_property(getter = function(self) stop("evaluated"))
+    )
+  )
+  expect_identical(held(JvS7(a = 1)), "a dbl 1")
+})
+
+test_that("only the elements asked for are described", {
+  out <- describe_children(as.list(1:1000), start = 10, count = 2)
+  expect_identical(out$total, 1000L)
+  expect_identical(vapply(out$variables, `[[`, "", "key"), c("11", "12"))
+  expect_length(describe_children(1:3, start = 5)$variables, 0L)
+})
+
+test_that("keys of large vectors aren't in scientific notation", {
+  out <- describe_children(1:2e5, start = 99999, count = 1)
+  expect_identical(out$variables[[1]]$key, "100000")
+})
+
+test_that("sizes are object.size()'s, or a minimum when they take long", {
+  expect_identical(described(mtcars)$size, as.numeric(object.size(mtcars)))
+  strings <- described(as.character(1:2e5))
+  expect_true(strings$size_is_minimum)
+  expect_gte(strings$size, 8 * 2e5)
+  expect_true(size_of(list(1), deadline = -Inf)$minimum)
+  expect_null(described(new.env())$size)
+})
