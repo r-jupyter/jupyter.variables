@@ -33,7 +33,9 @@ extension.
 }
 \details{
 Listing variables never evaluates them: promises, such as the arguments of
-a function that it hasn't used yet, and active bindings are listed as such.
+a function that it hasn't used yet, and active bindings are listed as such,
+with their code as value. R doesn't give the code of promises of the global
+environment.
 
 Called in a function, or at the prompt of \code{\link[=browser]{browser()}}, it lists the
 variables of that function's frame.

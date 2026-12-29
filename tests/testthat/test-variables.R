@@ -7,7 +7,7 @@ test_that("variables() lists the calling environment", {
   out <- f(stop("not evaluated"))
   expect_identical(out$name, c("a", "b", "x"))
   expect_identical(out$type, c("dbl", "promise", "int [3]"))
-  expect_identical(out$value, c("2", "", "1 2 3"))
+  expect_identical(out$value, c("2", "stop(\"not evaluated\")", "1 2 3"))
   expect_identical(is.na(out$size), c(FALSE, TRUE, FALSE))
 })
 

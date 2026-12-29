@@ -13,3 +13,5 @@
 
 * `watch_function()` shows the variables of a function in the panel while it
   runs, before each of its statements. `unwatch_function()` stops it.
+
+* Promises and active bindings show their code, still without evaluating them.

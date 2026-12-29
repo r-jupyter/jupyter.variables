@@ -14,6 +14,7 @@
 
 max_text <- 100L
 max_elements <- 20L
+max_lines <- 10L
 
 # What x holds, from `start` (0 is the first), at most `count` of them:
 # a list with `total`, `start` and `variables`.
@@ -141,9 +142,13 @@ children_environment <- function(env, hidden) {
       if (name == "...") {
         describe_unevaluated("dots", "...")
       } else if (lazy[[name]]) {
-        describe_unevaluated("promise", "promise")
+        describe_unevaluated("promise", "promise", promise_code(env, name))
       } else if (active[[name]]) {
-        describe_unevaluated("active", "active binding")
+        describe_unevaluated(
+          "active",
+          "active binding",
+          activeBindingFunction(name, env)
+        )
       } else if (is_missing_arg(env, name)) {
         describe_unevaluated("missing", "missing argument")
       } else {
@@ -261,8 +266,39 @@ s7_names <- function(x) {
   setdiff(names(attributes(x)), c("class", "_S7_class", "_S7_version"))
 }
 
-describe_unevaluated <- function(kind, type) {
-  list(kind = kind, type = type, value = "", has_children = FALSE)
+# With its code, if it has some: a promise's expression, or the function of an
+# active binding.
+describe_unevaluated <- function(kind, type, code = NULL) {
+  value <- tryCatch(
+    if (is.null(code)) {
+      text("")
+    } else if (is.language(code) || is.function(code)) {
+      code_text(code)
+    } else {
+      # A constant, or data that do.call() put there.
+      value_of(code)
+    },
+    error = function(cnd) text("")
+  )
+  out <- list(
+    kind = kind,
+    type = type,
+    value = value$text,
+    has_children = FALSE
+  )
+  if (value$truncated) {
+    out$truncated <- TRUE
+  }
+  out
+}
+
+# The expression of a promise, without evaluating it. NULL in the global
+# environment, where substitute() does nothing: R code has no other way that
+# leaves no reference to the other variables.
+promise_code <- function(env, name) {
+  if (!identical(env, globalenv())) {
+    eval(call("substitute", as.name(name), env))
+  }
 }
 
 # The value that get() reads: its kind, type, value and size, and whether it
@@ -438,7 +474,8 @@ text <- function(x, truncated = FALSE) {
 }
 
 code_text <- function(x) {
-  text(deparse(x, width.cutoff = 100L, nlines = 2L))
+  lines <- deparse(x, width.cutoff = 100L, nlines = max_lines)
+  text(lines, length(lines) == max_lines)
 }
 
 names_text <- function(names) {
