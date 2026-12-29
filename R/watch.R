@@ -18,6 +18,13 @@
 #' The panel can't ask R for anything while a cell runs: what the variables of
 #' the function hold can't be expanded.
 #'
+#' @section Generics and methods:
+#' Watching a generic shows its own frame, which ends, or waits, when it calls
+#' a method. Watch the method to follow what it does: `area.square`, or
+#' `stats:::print.lm`, which R then watches wherever it is called from. Methods
+#' of S4 and S7 generics, and of R6 objects, have no name of their own and can't
+#' be watched yet.
+#'
 #' @param what A function, by its name: `f`, `"f"`, `pkg::f` or `pkg:::f`.
 #' @param delay Seconds to wait before each statement, if the panel is visible.
 #' @return The name of the function, invisibly.
@@ -42,6 +49,7 @@ watch_function <- function(what, delay = 0) {
   if (is.primitive(fun)) {
     stop("Primitive functions can't be watched.", call. = FALSE)
   }
+  registered <- s3_registered(target, fun)
   if (methods::is(fun, "traceable")) {
     fun <- fun@original
   }
@@ -70,6 +78,7 @@ watch_function <- function(what, delay = 0) {
     args$at <- at[order(-lengths(at))]
   }
   suppressMessages(do.call(trace, args, quote = TRUE))
+  s3_register(registered, target)
   invisible(target$name)
 }
 
@@ -77,9 +86,14 @@ watch_function <- function(what, delay = 0) {
 #' @export
 unwatch_function <- function(what) {
   target <- watch_target(substitute(what), parent.frame())
+  registered <- s3_registered(
+    target,
+    get(target$name, envir = target$where, mode = "function")
+  )
   suppressMessages(
     do.call(untrace, list(target$name, where = target$where))
   )
+  s3_register(registered, target)
   invisible(target$name)
 }
 
@@ -105,6 +119,43 @@ watch_target <- function(what, env) {
     where <- parent.env(where)
   }
   list(name = name, where = where)
+}
+
+# Where a function is registered as an S3 method: the tables of the namespaces
+# of the generics, and its name there. trace() only knows of the table of the
+# function's own namespace: a method of another package's generic, such as
+# stats:::print.lm, would not be watched, or stay so.
+s3_registered <- function(target, fun) {
+  names <- target$name
+  if (isNamespace(target$where) && !isBaseNamespace(target$where)) {
+    info <- getNamespaceInfo(target$where, "S3methods")
+    mine <- which(info[, 3L] == target$name)
+    names <- union(names, paste(info[mine, 1L], info[mine, 2L], sep = "."))
+  }
+  out <- list()
+  for (namespace in loadedNamespaces()) {
+    table <- get0(
+      ".__S3MethodsTable__.",
+      envir = asNamespace(namespace),
+      inherits = FALSE
+    )
+    for (name in names) {
+      # Registered methods can be promises, which this evaluates, while the
+      # function is still the one that was registered.
+      if (identical(get0(name, envir = table, inherits = FALSE), fun)) {
+        out <- c(out, list(list(table = table, name = name)))
+      }
+    }
+  }
+  out
+}
+
+s3_register <- function(registered, target) {
+  fun <- get(target$name, envir = target$where, mode = "function")
+  for (method in registered) {
+    assign(method$name, fun, envir = method$table)
+  }
+  invisible()
 }
 
 # Calls whose arguments are code that runs in the frame, as written. Others

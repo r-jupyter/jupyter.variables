@@ -158,3 +158,44 @@ test_that("only functions with a name can be watched", {
   expect_error(watch_function(sum), "Primitive")
   expect_error(watch_function(mean, delay = -1), "delay")
 })
+
+test_that("S3 methods can be watched, and generics", {
+  kernel <- local_frontend()
+  local_global("jv_area", function(shape) UseMethod("jv_area"))
+  local_global("jv_area.square", function(shape) {
+    side <- shape$side
+    side^2
+  })
+  local_global("jv_area.big", function(shape) {
+    NextMethod()
+  })
+  watch()
+  frames$budget <- frames_burst
+  evalq(jupyter.variables::watch_function(jv_area.square), globalenv())
+  shape <- structure(list(side = 2), class = c("big", "square"))
+  expect_identical(jv_area(shape), 4)
+  expect_match(frames_seen(kernel), "^jv_area.square\\(\\)", all = FALSE)
+})
+
+test_that("registered S3 methods are watched, then not", {
+  kernel <- local_frontend()
+  model <- stats::lm(mpg ~ wt, mtcars)
+  table <- get(".__S3MethodsTable__.", envir = baseenv())
+  watch()
+  # R looks it up in the table of print()'s namespace. It may have before.
+  utils::capture.output(print(model))
+  for (i in 1:2) {
+    watch_function(stats:::print.lm)
+    expect_true(isS4(table$print.lm))
+    before <- length(frames_seen(kernel))
+    frames$budget <- frames_burst
+    utils::capture.output(print(model))
+    expect_gt(length(frames_seen(kernel)), before)
+
+    unwatch_function(stats:::print.lm)
+    expect_false(isS4(table$print.lm))
+    before <- length(frames_seen(kernel))
+    utils::capture.output(print(model))
+    expect_length(frames_seen(kernel), before)
+  }
+})

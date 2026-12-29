@@ -37,6 +37,15 @@ to slow the function down and see them all.
 The panel can't ask R for anything while a cell runs: what the variables of
 the function hold can't be expanded.
 }
+\section{Generics and methods}{
+
+Watching a generic shows its own frame, which ends, or waits, when it calls
+a method. Watch the method to follow what it does: \code{area.square}, or
+\code{stats:::print.lm}, which R then watches wherever it is called from. Methods
+of S4 and S7 generics, and of R6 objects, have no name of their own and can't
+be watched yet.
+}
+
 \examples{
 fit <- function(n) {
   total <- 0
