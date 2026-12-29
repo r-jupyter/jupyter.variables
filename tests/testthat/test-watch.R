@@ -77,7 +77,7 @@ test_that("the panel follows the frame of a watched function", {
   watch()
   expect_identical(jv_fun(2L, stop("evaluated")), 3)
   seen <- frames_seen(kernel)
-  expect_match(seen[[1]], "^jv_fun\\(\\) n= unused=$")
+  expect_identical(seen[[1]], 'jv_fun() n=2 unused=stop("evaluated")')
   expect_match(seen, "i=2 n=2 total=1 ", all = FALSE)
   expect_match(seen, "i=2 n=2 total=3 ", all = FALSE)
   # Then the global environment again.
