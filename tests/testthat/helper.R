@@ -1,0 +1,47 @@
+# The description of one value, as a variable of an environment.
+described <- function(x) {
+  env <- new.env()
+  assign("x", x, envir = env)
+  describe_children(env)$variables[[1L]]
+}
+
+# What a value holds, one string for each: name, type and value.
+held <- function(x, ...) {
+  variables <- describe_children(x, ...)$variables
+  vapply(variables, function(v) trimws(paste(v$name, v$type, v$value)), "")
+}
+
+# A mock kernel, with the protocol started. With `announce`, a frontend
+# announced the protocol first.
+local_frontend <- function(announce = TRUE, .local_envir = parent.frame()) {
+  kernel <- hera::local_mock_kernel(.local_envir = .local_envir)
+  if (announce) {
+    announce_variables(kernel)
+  }
+  frontend_start()
+  withr::defer(frontend_stop(), envir = .local_envir)
+  kernel
+}
+
+announce_variables <- function(kernel, protocols = 1L) {
+  kernel$frontend_announce(list(
+    "r-jupyter.variables" = list(protocols = as.list(protocols))
+  ))
+}
+
+sent <- function(kernel) {
+  comms <- kernel$comms("r-jupyter.variables")
+  lapply(kernel$sent(comms[[length(comms)]]), `[[`, "data")
+}
+
+# The answer to a request written in JSON, as the kernel reads it.
+answer <- function(json) {
+  list_result(jsonlite::fromJSON(json))
+}
+
+# A variable of the global environment, while the calling test runs.
+local_global <- function(name, value, .local_envir = parent.frame()) {
+  global <- globalenv()
+  assign(name, value, envir = global)
+  withr::defer(rm(list = name, envir = global), envir = .local_envir)
+}
