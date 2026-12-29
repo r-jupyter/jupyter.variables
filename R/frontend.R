@@ -2,8 +2,9 @@
 # jupyterlab-r-variables): frontends ask what a scope, or a value in it,
 # holds, and R answers.
 #
-# R sends nothing on its own: frontends ask when a cell has run, and only
-# while they show variables. The comm opens only for frontends that announce
+# Frontends ask when a cell has run, and only while they show variables. A
+# frontend can also ask for updates while code runs: see updates.R. The comm
+# opens only for frontends that announce
 # the protocol. There is one per kernel, opened again for frontends that
 # connect later: frontends use the newest.
 
@@ -42,6 +43,7 @@ frontend_stop <- function() {
     frontend$stop_announce()
     frontend$stop_announce <- NULL
   }
+  updates_stop()
   if (!is.null(frontend$comm)) {
     frontend$comm$close()
     frontend$comm <- NULL
@@ -99,6 +101,8 @@ frontend_open <- function() {
     )
   )
   frontend$comm <- comm
+  # Frontends ask again on the new comm.
+  updates_stop()
   if (!is.null(previous)) {
     previous$close()
   }
@@ -131,17 +135,26 @@ frontend_on_message <- function(message) {
         )
       }
     ))
+  } else if (identical(data$method, "unwatch")) {
+    updates_unwatch(data$watch)
   }
   invisible()
 }
 
 list_result <- function(data) {
+  view <- list(nodes = nodes_of(data$nodes), hidden = isTRUE(data$hidden))
+  nodes <- list_nodes(view)
+  updates_watch(data$watch, view, nodes)
   list(
     method = "list-result",
     request = data$request,
     status = "ok",
-    nodes = lapply(nodes_of(data$nodes), list_node, isTRUE(data$hidden))
+    nodes = nodes
   )
+}
+
+list_nodes <- function(view) {
+  lapply(view$nodes, list_node, view$hidden)
 }
 
 list_node <- function(node, hidden) {

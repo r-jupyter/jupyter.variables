@@ -45,3 +45,8 @@ local_global <- function(name, value, .local_envir = parent.frame()) {
   assign(name, value, envir = global)
   withr::defer(rm(list = name, envir = global), envir = .local_envir)
 }
+
+# A message of a frontend, written in JSON.
+receive <- function(json) {
+  frontend_on_message(list(content = list(data = jsonlite::fromJSON(json))))
+}

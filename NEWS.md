@@ -7,3 +7,6 @@
 * Frontends with the JupyterLab extension jupyterlab-r-variables show the
   variables of the global environment, and what they hold, over the variables
   protocol (r-jupyter/roadmap#4).
+
+* While a cell runs, the panel follows: R sends what changed after each
+  top-level expression, if the panel is visible.
