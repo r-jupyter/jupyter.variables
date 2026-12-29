@@ -207,6 +207,8 @@ statements <- function(code, path = integer()) {
 # scopes, with ids that are never used again.
 frames <- new.env(parent = emptyenv())
 frames$running <- list()
+# The frames where R is stopped, at a browser prompt: see stopped.R.
+frames$stopped <- list()
 frames$count <- 0L
 # The ids of the scopes that frontends know.
 frames$sent <- "global"
@@ -257,34 +259,35 @@ frame_step <- function(env, name, delay = 0) {
 }
 
 frame_enter <- function(env, name) {
-  known <- vapply(
-    frames$running,
-    function(frame) identical(frame$env, env),
-    NA
-  )
-  if (any(known)) {
+  known <- frames_find(frames$running, env)
+  if (length(known)) {
     # Back from the calls it made.
-    frames$running <- frames$running[seq(which(known)[[1L]], length(known))]
+    frames$running <- frames$running[seq(known[[1L]], length(frames$running))]
     return(invisible())
   }
-  frames$count <- frames$count + 1L
-  frame <- list(name = paste0(name, "()"), kind = "frame", env = env)
-  id <- paste0("frame-", frames$count)
-  frames$running <- c(stats::setNames(list(frame), id), frames$running)
+  frames$running <- c(frame_new(env, paste0(name, "()")), frames$running)
   invisible()
+}
+
+# A frame, in a list, named by a new id.
+frame_new <- function(env, name) {
+  frames$count <- frames$count + 1L
+  frame <- list(name = name, kind = "frame", env = env)
+  stats::setNames(list(frame), paste0("frame-", frames$count))
+}
+
+# Where the frames of an environment are in a list of frames.
+frames_find <- function(list, env) {
+  which(vapply(list, function(frame) identical(frame$env, env), NA))
 }
 
 # Called by a watched function when it exits.
 frame_done <- function(env) {
   tryCatch(
     {
-      done <- vapply(
-        frames$running,
-        function(frame) identical(frame$env, env),
-        NA
-      )
-      if (any(done)) {
-        frames$running <- frames$running[!done]
+      done <- frames_find(frames$running, env)
+      if (length(done)) {
+        frames$running <- frames$running[-done]
         frames_send()
       }
     },
@@ -303,15 +306,16 @@ frames_send_scopes <- function(scopes) {
 }
 
 # Sends the frames to all frontends that watch, on top of what they asked
-# for: they can't ask for a frame that wasn't there.
-frames_send <- function() {
+# for: they can't ask for a frame that wasn't there. With `always`, even if the
+# last times left no time for it.
+frames_send <- function(always = FALSE) {
   start <- elapsed()
   frames$budget <- min(
     frames_burst,
     frames$budget + frames_share * (start - frames$checked)
   )
   frames$checked <- start
-  if (frames$budget <= 0) {
+  if (frames$budget <= 0 && !always) {
     return(invisible(FALSE))
   }
   scopes <- scopes()
