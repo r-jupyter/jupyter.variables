@@ -19,7 +19,7 @@ Encoding: UTF-8
 Depends:
     R (>= 4.6.0)
 Imports:
-    hera (>= 1.0.0),
+    hera (>= 1.0.0.9000),
     methods,
     rlang,
     stats,

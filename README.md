@@ -27,6 +27,10 @@ library(jupyter.variables)
 and open the **Variables** panel, on the right. It shows the variables of the
 global environment, and follows them as cells run.
 
+When R stops at `browser()`, or in a function under `debug()`, the panel shows the
+variables of that function, and follows each step. What they hold can't be expanded
+until the cell has run.
+
 Without the extension, `variables()` lists the same in a data frame, for any
 environment:
 
@@ -60,4 +64,5 @@ function's frame, with the arguments that aren't evaluated yet.
 pak::pak("r-jupyter/jupyter.variables")
 ```
 
-It needs xeus-r 1.0.0 and hera 1.0.0, or later.
+It needs xeus-r 1.0.0 and the development version of hera, or later. Following
+`browser()` needs xeus-r 1.1.0.

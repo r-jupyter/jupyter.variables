@@ -7,30 +7,6 @@ local_watched <- function(fun, ..., .local_envir = parent.frame()) {
   frames$budget <- frames_burst
 }
 
-# The scopes, and the variables of the first one, in each update.
-frames_seen <- function(kernel) {
-  out <- character()
-  scope <- "global"
-  for (data in sent(kernel)) {
-    if (identical(data$method, "scopes")) {
-      scope <- data$scopes[[1L]]$name
-    } else if (identical(data$method, "update")) {
-      variables <- data$nodes[[1L]]$variables
-      out <- c(
-        out,
-        paste(
-          c(
-            scope,
-            vapply(variables, function(v) paste0(v$name, "=", v$value), "")
-          ),
-          collapse = " "
-        )
-      )
-    }
-  }
-  out
-}
-
 test_that("statements() finds what runs in the frame", {
   code <- quote({
     a

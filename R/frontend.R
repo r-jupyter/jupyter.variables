@@ -15,10 +15,11 @@ max_count <- 1000L
 frontend <- new.env(parent = emptyenv())
 
 # Where variables are: the environments that paths start from, by id. The
-# frames of watched functions come first (watch.R).
+# frames come first: those where R is stopped (stopped.R), or else those of the
+# watched functions that run (watch.R).
 scopes <- function() {
   c(
-    frames_running(),
+    if (length(frames$stopped)) frames$stopped else frames_running(),
     list(
       global = list(
         name = "Global environment",
@@ -45,6 +46,7 @@ frontend_start <- function() {
   }
   frontend$session <- new_session_id()
   frontend$stop_announce <- hera::frontend_on_announce(frontend_announced)
+  frontend$stop_browser <- hera::on_browser_prompt(frames_on_browser)
   if (frontend_speaks()) {
     frontend_open()
   }
@@ -56,6 +58,11 @@ frontend_stop <- function() {
     frontend$stop_announce()
     frontend$stop_announce <- NULL
   }
+  if (!is.null(frontend$stop_browser)) {
+    frontend$stop_browser()
+    frontend$stop_browser <- NULL
+  }
+  frames$stopped <- list()
   updates_stop()
   if (!is.null(frontend$comm)) {
     frontend$comm$close()
