@@ -60,7 +60,13 @@ updates_stop <- function() {
 
 # R calls it with the expression and its value, which it doesn't look at.
 updates_on_task <- function(...) {
-  tryCatch(updates_send(), error = function(cnd) NULL)
+  tryCatch(
+    {
+      frames_send_scopes(scopes())
+      updates_send()
+    },
+    error = function(cnd) NULL
+  )
   TRUE
 }
 

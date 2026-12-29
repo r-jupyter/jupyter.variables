@@ -10,3 +10,6 @@
 
 * While a cell runs, the panel follows: R sends what changed after each
   top-level expression, if the panel is visible.
+
+* `watch_function()` shows the variables of a function in the panel while it
+  runs, before each of its statements. `unwatch_function()` stops it.

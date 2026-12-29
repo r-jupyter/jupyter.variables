@@ -50,3 +50,17 @@ local_global <- function(name, value, .local_envir = parent.frame()) {
 receive <- function(json) {
   frontend_on_message(list(content = list(data = jsonlite::fromJSON(json))))
 }
+
+# A page asks for a node, and for its updates.
+watch <- function(id = "page", path = '["global"]') {
+  receive(sprintf(
+    '{"method": "list", "request": "r", "watch": "%s",
+      "nodes": [{"path": %s}]}',
+    id,
+    path
+  ))
+}
+
+methods_sent <- function(kernel) {
+  unlist(lapply(sent(kernel), `[[`, "method"))
+}

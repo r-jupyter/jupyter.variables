@@ -14,15 +14,28 @@ max_count <- 1000L
 
 frontend <- new.env(parent = emptyenv())
 
-# Where variables are: the environments that paths start from, by id.
+# Where variables are: the environments that paths start from, by id. The
+# frames of watched functions come first (watch.R).
 scopes <- function() {
-  list(
-    global = list(
-      name = "Global environment",
-      kind = "global",
-      env = globalenv()
+  c(
+    frames_running(),
+    list(
+      global = list(
+        name = "Global environment",
+        kind = "global",
+        env = globalenv()
+      )
     )
   )
+}
+
+# The scopes, as frontends get them.
+scopes_sent <- function(scopes) {
+  unname(Map(
+    function(id, scope) list(id = id, name = scope$name, kind = scope$kind),
+    names(scopes),
+    scopes
+  ))
 }
 
 frontend_start <- function() {
@@ -87,17 +100,12 @@ frontend_open <- function() {
   comm <- hera::comm_new(variables_target, description = "variables")
   comm$on_message(frontend_on_message)
   scopes <- scopes()
+  frames$sent <- names(scopes)
   comm$open(
     data = list(
       version = variables_protocol_version,
       session = frontend$session,
-      scopes = unname(Map(
-        function(id, scope) {
-          list(id = id, name = scope$name, kind = scope$kind)
-        },
-        names(scopes),
-        scopes
-      ))
+      scopes = scopes_sent(scopes)
     )
   )
   frontend$comm <- comm
@@ -124,6 +132,8 @@ frontend_send <- function(data) {
 frontend_on_message <- function(message) {
   data <- message$content$data
   if (identical(data$method, "list")) {
+    # The frames that were there are gone.
+    frames_send_scopes(scopes())
     frontend_send(tryCatch(
       list_result(data),
       error = function(cnd) {
