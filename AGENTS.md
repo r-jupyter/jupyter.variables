@@ -15,6 +15,8 @@ shows them, and defines the protocol in its PROTOCOL.md.
   comms: a debugger or inspection could use it too.
 - `R/frontend.R`: the comm of the protocol, which answers the requests of
   frontends. The scopes, such as the global environment, are in `scopes()`.
+- `R/updates.R`: what R sends while a cell runs, after each top-level
+  expression, within a time budget.
 - `R/variables.R`: `variables()`, the same descriptions in a data frame.
 
 ## Build and check
@@ -46,7 +48,9 @@ sends: update it when descriptions change.
 - **Classes aren't trusted.** Use `.subset2()`, `attr(x, , TRUE)` and `typeof()`
   rather than generics. `format()` is called on the first elements of a vector
   with a class, and a failure is a description, not an error.
-- R sends nothing on its own: frontends ask. No task callback.
+- Frontends ask. On its own, R only sends the updates they asked for, from a
+  task callback, which is there only while a frontend watches. Never describe
+  variables in the middle of an evaluation, as from an interrupt check.
 - The kernel reads comm messages with jsonlite's simplification: `nodes_of()`
   undoes it.
 - It must load and work outside a kernel.
