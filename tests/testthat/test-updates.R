@@ -1,21 +1,8 @@
-watch <- function(id = "page", path = '["global"]') {
-  receive(sprintf(
-    '{"method": "list", "request": "r", "watch": "%s",
-      "nodes": [{"path": %s}]}',
-    id,
-    path
-  ))
-}
-
 # What R does after a top-level expression, whatever it took before.
 expression_ends <- function(budget = updates_burst) {
   updates$budget <- budget
   updates$checked <- elapsed()
   expect_true(updates_on_task(quote(x), NULL, TRUE, TRUE))
-}
-
-methods_sent <- function(kernel) {
-  unlist(lapply(sent(kernel), `[[`, "method"))
 }
 
 test_that("frontends get updates only if they ask for them", {

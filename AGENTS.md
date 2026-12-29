@@ -17,6 +17,8 @@ shows them, and defines the protocol in its PROTOCOL.md.
   frontends. The scopes, such as the global environment, are in `scopes()`.
 - `R/updates.R`: what R sends while a cell runs, after each top-level
   expression, within a time budget.
+- `R/watch.R`: `watch_function()`, which inserts steps in a function with
+  `trace()`. Each sends the frames of the watched functions that run, as scopes.
 - `R/variables.R`: `variables()`, the same descriptions in a data frame.
 
 ## Build and check
