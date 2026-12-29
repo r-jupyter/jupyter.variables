@@ -13,6 +13,44 @@ test_that("promises, active bindings and missing arguments aren't evaluated", {
   expect_true(rlang::env_binding_are_lazy(env, "given"))
 })
 
+test_that("the code of promises and active bindings shows", {
+  value <- function(env, name) {
+    variables <- describe_children(env)$variables
+    found <- Filter(function(v) v$name == name, variables)[[1L]]
+    c(found$type, found$value)
+  }
+  f <- function(given, default = nrow(given) * 2) environment()
+  env <- f(stop("evaluated"))
+  expect_identical(value(env, "given"), c("promise", 'stop("evaluated")'))
+  expect_identical(value(env, "default"), c("promise", "nrow(given) * 2"))
+  g <- function(x) f(x)
+  expect_identical(value(g(stop("evaluated")), "given"), c("promise", "x"))
+  # Data as code, as do.call() gives.
+  expect_identical(
+    value(do.call(f, list(mtcars[1:2])), "given"),
+    c("promise", "mpg, cyl")
+  )
+  long <- bquote(sum(.(as.numeric(1:1e6))))
+  shown <- describe_children(do.call(f, list(long)))$variables[[2L]]
+  expect_true(shown$truncated)
+  expect_lte(nchar(shown$value), max_text)
+
+  makeActiveBinding("active", function() stop("evaluated"), env)
+  expect_identical(
+    value(env, "active"),
+    c("active binding", 'function () stop("evaluated")')
+  )
+
+  # substitute() does nothing in the global environment.
+  delayedAssign("jv_lazy", stop("evaluated"), assign.env = globalenv())
+  withr::defer(rm("jv_lazy", envir = globalenv()))
+  expect_identical(
+    value(globalenv(), "jv_lazy"),
+    c("promise", "")
+  )
+  expect_true(rlang::env_binding_are_lazy(globalenv(), "jv_lazy"))
+})
+
 test_that("listing variables doesn't make R copy them when they change", {
   env <- new.env()
   address <- function() rlang::obj_address(.subset2(env, "x"))
@@ -140,7 +178,10 @@ test_that("S4, S7, R6 and reference class objects hold their fields", {
     cloneable = FALSE
   )$new()
   expect_identical(described(r6)$type, "JvR6")
-  expect_identical(held(r6), c("u dbl 1", "w active binding"))
+  expect_identical(
+    held(r6),
+    c("u dbl 1", "w active binding function () stop(\"evaluated\")")
+  )
 
   skip_if_not_installed("S7")
   JvS7 <- S7::new_class(
