@@ -20,7 +20,7 @@ test_that("the comm opens with the scopes", {
   expect_identical(open$version, 1L)
   expect_type(open$session, "character")
   expect_identical(
-    open$scopes,
+    open$scopes[1L],
     list(list(id = "global", name = "Global environment", kind = "global"))
   )
 })
@@ -94,4 +94,31 @@ test_that("answers are JSON", {
     null = "null"
   )
   expect_true(jsonlite::validate(json))
+})
+
+test_that("the search path is browsed too", {
+  kernel <- local_frontend()
+  scopes <- sent(kernel)[[1]]$scopes
+  ids <- vapply(scopes, `[[`, "", "id")
+  kinds <- vapply(scopes, `[[`, "", "kind")
+  expect_identical(kinds[[match("package:stats", ids)]], "package")
+  expect_identical(kinds[[match("package:base", ids)]], "package")
+
+  local_attach <- function(what, .local_envir = parent.frame()) {
+    attach(what, name = "jv_data", warn.conflicts = FALSE)
+    withr::defer(detach("jv_data"), envir = .local_envir)
+  }
+  local_attach(list(u = 1))
+  local_attach(list(u = 2))
+  out <- answer(
+    '{"nodes": [{"path": ["jv_data"]}, {"path": ["jv_data.1"]}]}'
+  )$nodes
+  value <- function(node) node$variables[[1]]$value
+  expect_identical(vapply(out, value, ""), c("2", "1"))
+
+  # Frontends hear of what is attached.
+  watch()
+  scopes <- Filter(function(x) identical(x$method, "scopes"), sent(kernel))
+  names <- vapply(scopes[[1]]$scopes, `[[`, "", "name")
+  expect_identical(sum(names == "jv_data"), 2L)
 })

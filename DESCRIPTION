@@ -25,6 +25,9 @@ Imports:
     stats,
     utils
 Suggests:
+    dplyr,
+    duckdb,
+    duckplyr,
     jsonlite,
     R6,
     S7,

@@ -10,7 +10,7 @@ stop_here <- function(kernel, more = 0L) {
 
 scope_names <- function(kernel) {
   scopes <- Filter(function(x) identical(x$method, "scopes"), sent(kernel))
-  lapply(scopes, function(x) vapply(x$scopes, `[[`, "", "name"))
+  lapply(scopes, function(x) vapply(not_attached(x$scopes), `[[`, "", "name"))
 }
 
 test_that("a stop sends the frames, and each step what changed", {
