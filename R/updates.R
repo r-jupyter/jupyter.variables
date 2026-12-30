@@ -21,12 +21,13 @@ updates$views <- list()
 # A page that closes doesn't say so. The others ask again after each cell.
 max_views <- 4L
 
-# A frontend asked for `view`, which now holds `nodes`, and for its updates.
-updates_watch <- function(id, view, nodes) {
+# A frontend asked for `view`, whose content is now `content`, and for its
+# updates.
+updates_watch <- function(id, view, content) {
   if (!is.character(id) || length(id) != 1L || is.na(id) || !nzchar(id)) {
     return(invisible())
   }
-  view$sent <- nodes
+  view$sent <- content
   views <- updates$views
   views[[id]] <- NULL
   views[[id]] <- view
@@ -82,15 +83,20 @@ updates_send <- function() {
     return(invisible(FALSE))
   }
   for (id in names(updates$views)) {
-    view <- updates$views[[id]]
-    nodes <- list_nodes(view)
-    if (!identical(nodes, view$sent)) {
-      updates$views[[id]]$sent <- nodes
-      frontend_send(list(method = "update", watch = id, nodes = nodes))
-    }
+    updates_send_view(id, updates$views[[id]])
   }
   updates$budget <- updates$budget - (elapsed() - start)
   invisible(TRUE)
+}
+
+# Sends what a view shows, if it changed.
+updates_send_view <- function(id, view) {
+  content <- view_content(view)
+  if (!identical(content, view$sent)) {
+    updates$views[[id]]$sent <- content
+    frontend_send(c(list(method = "update", watch = id), content))
+  }
+  invisible()
 }
 
 elapsed <- function() {

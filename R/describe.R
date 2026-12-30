@@ -10,7 +10,9 @@
 # - looking has no effect on the session. Values are read with .subset2(),
 #   which doesn't dispatch, and no reference to a variable is left behind,
 #   which would make R copy it the next time the user modifies it.
-#   rlang::env_get() leaves one. What a frontend expanded can be copied once;
+#   rlang::env_get() leaves one, and so do the closures of children(): what a
+#   frontend expanded can be copied once, not what it previews, unless that is a
+#   list or an object;
 # - methods of the user's classes are only called to format() the first
 #   elements of a vector with a class, such as a date, and may fail.
 
@@ -19,13 +21,20 @@ max_elements <- 20L
 max_lines <- 10L
 
 # What x holds, from `start` (0 is the first), at most `count` of them:
-# a list with `total`, `start` and `variables`.
-describe_children <- function(x, start = 0, count = 200, hidden = FALSE) {
+# a list with `total`, `start` and `variables`. Sizes are measured until the
+# deadline.
+describe_children <- function(
+  x,
+  start = 0,
+  count = 200,
+  hidden = FALSE,
+  deadline = proc.time()[["elapsed"]] + 0.25
+) {
   items <- children(x, hidden)
   total <- items$total
   start <- min(max(start, 0), total)
   n <- min(count, total - start)
-  deadline <- proc.time()[["elapsed"]] + 0.25
+  force(deadline)
   list(
     total = total,
     start = start,
@@ -39,17 +48,14 @@ describe_children <- function(x, start = 0, count = 200, hidden = FALSE) {
   )
 }
 
-# The value at the end of a path of keys, in a list, or NULL when there is
-# nothing there anymore, or it isn't evaluated.
-resolve_path <- function(x, path) {
-  for (key in path) {
-    found <- child_at(x, key)
-    if (is.null(found)) {
-      return(NULL)
-    }
-    x <- found[[1L]]
-  }
-  list(x)
+# Calls f with the value at the end of a path of keys, and returns what it
+# does. NULL when there is nothing there anymore, or it isn't evaluated.
+#
+# The value goes from function to function, as an argument: in a list, or in
+# a function's result, it would keep a reference, and R would copy it the next
+# time it changes.
+visit <- function(x, path, f) {
+  if (length(path)) visit_child(x, path[[1L]], path[-1L], f) else f(x)
 }
 
 # How x holds other values, "none" when it doesn't.
@@ -400,56 +406,62 @@ element_name <- function(names, i, unnamed) {
   }
 }
 
-# The value of x with a key, in a list, or NULL.
-child_at <- function(x, key) {
+# visit() for what x holds with a key.
+visit_child <- function(x, key, path, f) {
   type <- container(x)
   if (type == "group") {
-    names <- .subset2(x, "names")
-    return(if (key %in% names) binding_at(.subset2(x, "env"), key))
-  }
-  if (type == "environment") {
+    if (key %in% .subset2(x, "names")) {
+      visit_binding(.subset2(x, "env"), key, path, f)
+    }
+  } else if (type == "environment") {
     groups <- object_groups(x)
     found <- match(key, group_key(names(groups)))
     if (length(groups) && !is.na(found)) {
-      return(list(groups[[found]]))
+      visit(groups[[found]], path, f)
+    } else {
+      visit_binding(bare_environment(x), key, path, f)
     }
-    return(binding_at(bare_environment(x), key))
-  }
-  if (type == "S7_data") {
+  } else if (type == "S7_data") {
     if (startsWith(key, "@")) {
       key <- substring(key, 2L)
-      return(if (key %in% s7_data_names(x)) list(attr(x, key, TRUE)))
+      if (key %in% s7_data_names(x)) {
+        visit(attr(x, key, TRUE), path, f)
+      }
+    } else if (is_index(key, children_s7_elements(x)$total)) {
+      visit(.subset2(x, as.numeric(key)), path, f)
     }
-    i <- suppressWarnings(as.numeric(key))
-    n <- children_s7_elements(x)$total
-    return(if (i %in% seq_len(n)) list(.subset2(x, i)))
+  } else if (type == "S4") {
+    if (key %in% methods::slotNames(x)) {
+      visit(methods::slot(x, key), path, f)
+    }
+  } else if (type == "S7") {
+    if (key %in% s7_names(x)) {
+      visit(attr(x, key, TRUE), path, f)
+    }
+  } else if (type == "list") {
+    if (is_index(key, raw_length(x))) {
+      visit(.subset2(x, as.numeric(key)), path, f)
+    }
+  } else if (type == "matrix") {
+    dim <- attr(x, "dim", TRUE)
+    if (is_index(key, dim[[2L]])) {
+      visit(column_head(x, as.numeric(key), dim[[1L]]), path, f)
+    }
+  } else if (type == "atomic") {
+    if (is_index(key, length(x))) {
+      visit(element_at(x, as.numeric(key)), path, f)
+    }
   }
-  if (type == "lazy_table") {
-    return(NULL)
-  }
-  if (type == "S4") {
-    return(if (key %in% methods::slotNames(x)) list(methods::slot(x, key)))
-  }
-  if (type == "S7") {
-    return(if (key %in% s7_names(x)) list(attr(x, key, TRUE)))
-  }
-  i <- suppressWarnings(as.numeric(key))
-  if (is.na(i) || i < 1 || i != trunc(i)) {
-    return(NULL)
-  }
-  switch(
-    type,
-    list = if (i <= raw_length(x)) list(.subset2(x, i)),
-    matrix = {
-      dim <- attr(x, "dim", TRUE)
-      if (i <= dim[[2L]]) list(column_head(x, i, dim[[1L]]))
-    },
-    atomic = if (i <= length(x)) list(element_at(x, i))
-  )
 }
 
-# The value of a variable, in a list, or NULL when it isn't evaluated.
-binding_at <- function(env, name) {
+# Whether a key is that of one of n elements.
+is_index <- function(key, n) {
+  i <- suppressWarnings(as.numeric(key))
+  !is.na(i) && i >= 1 && i <= n && i == trunc(i)
+}
+
+# visit() for a variable.
+visit_binding <- function(env, name, path, f) {
   if (
     !identical(name, "...") &&
       exists(name, envir = env, inherits = FALSE) &&
@@ -458,7 +470,7 @@ binding_at <- function(env, name) {
     name <- typed_field(env, name)
   }
   if (!is.null(name) && is_ordinary(env, name) && !is_missing_arg(env, name)) {
-    list(.subset2(env, name))
+    visit(.subset2(env, name), path, f)
   }
 }
 
@@ -765,24 +777,27 @@ list_text <- function(x) {
   parts <- vapply(
     seq_len(min(n, max_elements)),
     function(i) {
-      element <- .subset2(x, i)
-      scalar <- typeof(element) %in%
-        atomic_types &&
-        length(element) == 1L &&
-        !is.object(element)
-      value <- if (scalar) {
-        atomic_text(element, 1L)$text
-      } else if (is.language(element) && !is.expression(element)) {
-        code_text(element)$text
-      } else {
-        type_of(element)
-      }
+      value <- element_text(.subset2(x, i))
       name <- if (is.null(names)) "" else names[[i]]
       if (is.na(name) || !nzchar(name)) value else paste(name, "=", value)
     },
     ""
   )
   text(paste(parts, collapse = ", "), n > max_elements)
+}
+
+element_text <- function(x) {
+  scalar <- typeof(x) %in%
+    atomic_types &&
+    length(x) == 1L &&
+    !is.object(x)
+  if (scalar) {
+    atomic_text(x, 1L)$text
+  } else if (is.language(x) && !is.expression(x)) {
+    code_text(x)$text
+  } else {
+    type_of(x)
+  }
 }
 
 # The first elements of a vector with n of them.

@@ -175,40 +175,66 @@ frontend_on_message <- function(message) {
 }
 
 list_result <- function(data) {
-  view <- list(nodes = nodes_of(data$nodes), hidden = isTRUE(data$hidden))
-  nodes <- list_nodes(view)
-  updates_watch(data$watch, view, nodes)
-  list(
-    method = "list-result",
-    request = data$request,
-    status = "ok",
-    nodes = nodes
+  view <- list(
+    nodes = nodes_of(data$nodes),
+    hidden = isTRUE(data$hidden),
+    preview = preview_path(data$preview)
+  )
+  content <- view_content(view)
+  updates_watch(data$watch, view, content)
+  code <- code_links(data$code)
+  c(
+    list(method = "list-result", request = data$request, status = "ok"),
+    content,
+    if (!is.null(code)) list(code = code)
   )
 }
 
-list_nodes <- function(view) {
-  lapply(view$nodes, list_node, view$hidden)
+# What a frontend gets for what it shows: the nodes, and the preview, if it
+# asked for one.
+view_content <- function(view) {
+  c(
+    list(nodes = lapply(view$nodes, list_node, view$hidden)),
+    if (length(view$preview)) list(preview = view_preview(view$preview))
+  )
+}
+
+# The variables still show when a preview fails.
+view_preview <- function(path) {
+  tryCatch(preview_at(path), error = function(cnd) {
+    list(
+      path = as.list(path),
+      status = "error",
+      message = clean_text(conditionMessage(cnd))
+    )
+  })
+}
+
+preview_path <- function(preview) {
+  path <- if (is.list(preview)) preview$path
+  if (is.character(path)) path
+}
+
+# visit() for a path of the protocol, which starts with a scope.
+list_visit <- function(path, f) {
+  scope <- if (length(path)) scopes()[[path[[1L]]]]
+  if (!is.null(scope)) {
+    visit(scope$env, path[-1L], f)
+  }
 }
 
 list_node <- function(node, hidden) {
-  path <- node$path
-  gone <- list(path = as.list(path), status = "gone")
-  scope <- if (length(path)) scopes()[[path[[1L]]]]
-  if (is.null(scope)) {
-    return(gone)
-  }
-  found <- resolve_path(scope$env, path[-1L])
-  if (is.null(found)) {
-    return(gone)
-  }
-  c(
-    list(path = as.list(path), status = "ok"),
+  found <- list_visit(node$path, function(x) {
     describe_children(
-      found[[1L]],
+      x,
       start = node$start,
       count = min(node$count, max_count),
       hidden = hidden
     )
+  })
+  c(
+    list(path = as.list(node$path)),
+    if (is.null(found)) list(status = "gone") else c(list(status = "ok"), found)
   )
 }
 

@@ -13,6 +13,9 @@ shows them, and defines the protocol in its PROTOCOL.md.
 
 - `R/describe.R`: describes values, and what they hold. It knows nothing of
   comms: a debugger or inspection could use it too.
+- `R/preview.R`: more of one value: the first rows of a table, code, or an
+  outline. With the rules of describe.R, so never `str()` or `print()`.
+- `R/code.R`: the variables that the code of cells defines and uses.
 - `R/ggplot.R`: the summaries of plots and layers of ggplot2.
 - `R/frontend.R`: the comm of the protocol, which answers the requests of
   frontends. The scopes, such as the global environment, are in `scopes()`.
@@ -45,7 +48,8 @@ sends: update it when descriptions change.
 - **No reference to a variable is left behind**, or R copies it the next time it
   is modified: read values with `.subset2()`, not `rlang::env_get()`, and don't
   define closures or call `tryCatch()` in a function that has a value as an
-  argument. Byte-compiled code behaves differently: check with the installed
+  argument. `visit()` passes what is at a path to a function rather than
+  returning it in a list, which would keep one. Byte-compiled code behaves differently: check with the installed
   package, as `R CMD check` does, not only with `load_all()`.
 - **Bounded cost.** Only the first elements of a value are formatted, and only
   the variables asked for are described. Never call `unclass()` on an atomic

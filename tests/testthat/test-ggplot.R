@@ -15,12 +15,12 @@ test_that("plots show their mapping and layers", {
   )
   expect_identical(value(ggplot2::ggplot()), "ggplot()")
 
-  layers <- resolve_path(p, "layers")[[1L]]
+  layers <- visit(p, "layers", list)[[1L]]
   values <- vapply(describe_children(layers)$variables, `[[`, "", "value")
   expect_match(values[[1]], "geom_point(aes(colour", fixed = TRUE)
   expect_match(values[[2]], "geom_smooth(method = \"lm\")", fixed = TRUE)
   expect_identical(
-    resolve_path(p, c("layers", "1", "aes_params", "1")),
+    visit(p, c("layers", "1", "aes_params", "1"), list),
     list(3)
   )
   names <- vapply(describe_children(layers[[1]])$variables, `[[`, "", "name")
