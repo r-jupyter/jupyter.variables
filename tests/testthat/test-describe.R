@@ -182,6 +182,7 @@ test_that("S4, S7, R6 and reference class objects hold their fields", {
     held(r6),
     c("u dbl 1", "w active binding function () stop(\"evaluated\")")
   )
+  expect_identical(described(r6)$value, "u, w")
 
   skip_if_not_installed("S7")
   JvS7 <- S7::new_class(
@@ -214,4 +215,104 @@ test_that("sizes are object.size()'s, or a minimum when they take long", {
   expect_gte(strings$size, 8 * 2e5)
   expect_true(size_of(list(1), deadline = -Inf)$minimum)
   expect_null(described(new.env())$size)
+})
+
+test_that("methods and private fields of R6 objects are apart", {
+  skip_if_not_installed("R6")
+  x <- R6::R6Class(
+    "JvR6",
+    public = list(b = 1, callback = NULL, run = function() 1),
+    private = list(.secret = 2, go = function() 3, late = NULL)
+  )$new()
+  x$callback <- function(z) z
+  expect_identical(
+    held(x),
+    c(
+      "b dbl 1",
+      "callback function function(z)",
+      "methods methods [2] clone, run",
+      "private private [3] .secret, late, go"
+    )
+  )
+  expect_identical(described(x)$value, "b, callback")
+  private <- resolve_path(x, "<private>")[[1L]]
+  expect_identical(
+    held(private),
+    c(".secret dbl 2", "late NULL NULL", "go function function()")
+  )
+  expect_identical(resolve_path(x, c("<private>", ".secret")), list(2))
+  expect_null(resolve_path(x, c("<private>", "nothing")))
+  methods <- resolve_path(x, "<methods>")[[1L]]
+  expect_identical(
+    held(methods),
+    c("clone function function(deep = FALSE)", "run function function()")
+  )
+  # Not an R6 object, whatever its class says.
+  env <- structure(new.env(), class = "R6")
+  delayedAssign(".__enclos_env__", stop("evaluated"), assign.env = env)
+  expect_identical(held(env), character())
+})
+
+test_that("typed fields of reference classes have their value", {
+  env <- environment()
+  JvTyped <- methods::setRefClass(
+    "JvTyped",
+    fields = list(
+      u = "numeric",
+      v = "list",
+      computed = function(value) stop("evaluated")
+    ),
+    methods = list(hey = function() u),
+    where = env
+  )
+  x <- JvTyped$new(u = 1, v = list(2, 3))
+  x$hey
+  out <- held(x)
+  expect_identical(out[2:3], c("u dbl 1", "v list [2] 2, 3"))
+  expect_match(out[[1]], "^computed active binding")
+  expect_match(out[[4]], "^methods methods .*hey")
+  expect_identical(resolve_path(x, c("v", "2")), list(3))
+  expect_null(resolve_path(x, "computed"))
+})
+
+test_that("S7 objects over a base type have properties and elements", {
+  skip_if_not_installed("S7")
+  extend <- function(parent) {
+    S7::new_class(
+      "JvData",
+      parent = parent,
+      package = NULL,
+      properties = list(
+        unit = S7::class_character,
+        computed = S7::new_property(getter = function(self) stop("evaluated"))
+      )
+    )
+  }
+  x <- extend(S7::class_double)(c(a = 1, b = 2), unit = "m")
+  expect_identical(described(x)$kind, "object")
+  expect_identical(described(x)$value, "1 2")
+  expect_identical(held(x), c("@unit chr \"m\"", "a dbl 1", "b dbl 2"))
+  expect_identical(resolve_path(x, "@unit"), list("m"))
+  expect_identical(resolve_path(x, "2"), list(2))
+  expect_null(resolve_path(x, "3"))
+  expect_null(resolve_path(x, "@computed"))
+
+  x <- extend(S7::class_list)(list(1:3), unit = "m")
+  expect_identical(held(x), c("@unit chr \"m\"", "[[1]] int [3] 1 2 3"))
+  x <- extend(S7::class_function)(function(x) x, unit = "m")
+  expect_identical(described(x)$value, "function(x)")
+  expect_identical(held(x), "@unit chr \"m\"")
+})
+
+test_that("strings that R makes when asked aren't all made", {
+  # as.character() of numbers is deferred, and keeps the strings that are
+  # read: about 70 bytes each.
+  env <- new.env()
+  env$x <- as.character(1:1e5 + 0L)
+  used <- function() sum(gc()[, 1L] * c(56, 8))
+  before <- used()
+  out <- describe_children(env)$variables[[1L]]
+  describe_children(env$x)
+  expect_lt(used() - before, 2e6)
+  expect_true(out$size_is_minimum)
 })

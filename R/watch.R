@@ -321,7 +321,7 @@ frames_send <- function(always = FALSE) {
   scopes <- scopes()
   frames_send_scopes(scopes)
   roots <- lapply(
-    setdiff(names(scopes), "global"),
+    names(Filter(function(scope) scope$kind == "frame", scopes)),
     function(id) list(path = id, start = 0, count = 200)
   )
   for (id in names(updates$views)) {

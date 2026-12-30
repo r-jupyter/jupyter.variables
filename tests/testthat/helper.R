@@ -88,3 +88,8 @@ frames_seen <- function(kernel) {
   }
   out
 }
+
+# The scopes that aren't on the search path, which depends on the tests' session.
+not_attached <- function(scopes) {
+  Filter(function(scope) scope$kind %in% c("frame", "global"), scopes)
+}

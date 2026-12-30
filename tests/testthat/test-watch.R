@@ -75,7 +75,9 @@ test_that("each call has its scope, and errors end it", {
   watch()
   expect_error(jv_fun(2), "bottom")
   ids <- lapply(sent(kernel), function(x) {
-    if (identical(x$method, "scopes")) vapply(x$scopes, `[[`, "", "id")
+    if (identical(x$method, "scopes")) {
+      vapply(not_attached(x$scopes), `[[`, "", "id")
+    }
   })
   expect_identical(max(lengths(ids)), 4L)
   expect_identical(ids[[length(ids) - 1L]], "global")

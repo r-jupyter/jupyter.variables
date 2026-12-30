@@ -16,7 +16,7 @@ frontend <- new.env(parent = emptyenv())
 
 # Where variables are: the environments that paths start from, by id. The
 # frames come first: those where R is stopped (stopped.R), or else those of the
-# watched functions that run (watch.R).
+# watched functions that run (watch.R). The search path comes last.
 scopes <- function() {
   c(
     if (length(frames$stopped)) frames$stopped else frames_running(),
@@ -26,8 +26,24 @@ scopes <- function() {
         kind = "global",
         env = globalenv()
       )
-    )
+    ),
+    scopes_attached()
   )
+}
+
+# What is attached: the packages, and other environments of the search path.
+# Two can have the same name.
+scopes_attached <- function() {
+  names <- search()[-1L]
+  scopes <- lapply(seq_along(names), function(i) {
+    list(
+      name = clean_text(names[[i]]),
+      kind = if (startsWith(names[[i]], "package:")) "package" else "attached",
+      env = as.environment(i + 1L)
+    )
+  })
+  names(scopes) <- make.unique(vapply(scopes, `[[`, "", "name"))
+  scopes
 }
 
 # The scopes, as frontends get them.

@@ -4,7 +4,9 @@
 # The rules:
 # - promises and active bindings are never evaluated;
 # - the cost is bounded: only the first elements are formatted, and sizes stop
-#   being exact when they take long;
+#   being exact when they take long, or would read more than about a thousand
+#   strings: vectors that compute their elements when asked, by ALTREP, keep
+#   those that were read;
 # - looking has no effect on the session. Values are read with .subset2(),
 #   which doesn't dispatch, and no reference to a variable is left behind,
 #   which would make R copy it the next time the user modifies it.
@@ -52,7 +54,11 @@ resolve_path <- function(x, path) {
 
 # How x holds other values, "none" when it doesn't.
 container <- function(x) {
-  if (is.function(x)) {
+  if (inherits(x, "jupyter_variables_group")) {
+    "group"
+  } else if (is_s7_data(x)) {
+    "S7_data"
+  } else if (is.function(x)) {
     "none"
   } else if (is.environment(x)) {
     "environment"
@@ -84,6 +90,8 @@ children <- function(x, hidden = FALSE) {
   switch(
     container(x),
     environment = children_environment(x, hidden),
+    group = children_bindings(.subset2(x, "env"), .subset2(x, "names")),
+    S7_data = children_s7_data(x),
     S4 = {
       slots <- methods::slotNames(x)
       children_named(slots, function(name) methods::slot(x, name))
@@ -124,9 +132,39 @@ children <- function(x, hidden = FALSE) {
 }
 
 children_environment <- function(env, hidden) {
+  object <- env
   env <- bare_environment(env)
-  names <- ls(env, all.names = hidden, sorted = FALSE)
-  names <- names[order(tolower(clean_text(names)), names, method = "radix")]
+  names <- sort_names(ls(env, all.names = hidden, sorted = FALSE))
+  groups <- object_groups(object)
+  names <- setdiff(names, groups$methods$names)
+  fields <- children_bindings(env, names)
+  if (!length(groups)) {
+    return(fields)
+  }
+  # Fields first, then what is set apart.
+  n <- length(names)
+  list(
+    total = n + length(groups),
+    key = function(i) {
+      if (i <= n) names[[i]] else group_key(names(groups)[[i - n]])
+    },
+    name = function(i) if (i <= n) names[[i]] else names(groups)[[i - n]],
+    describe = function(i, deadline) {
+      if (i <= n) {
+        fields$describe(i, deadline)
+      } else {
+        describe_group(groups[[i - n]], names(groups)[[i - n]])
+      }
+    }
+  )
+}
+
+sort_names <- function(names) {
+  names[order(tolower(clean_text(names)), names, method = "radix")]
+}
+
+# The bindings of an environment that have these names, in this order.
+children_bindings <- function(env, names) {
   lazy <- active <- logical()
   ordinary <- setdiff(names, "...")
   if (length(ordinary)) {
@@ -144,11 +182,16 @@ children_environment <- function(env, hidden) {
       } else if (lazy[[name]]) {
         describe_unevaluated("promise", "promise", promise_code(env, name))
       } else if (active[[name]]) {
-        describe_unevaluated(
-          "active",
-          "active binding",
-          activeBindingFunction(name, env)
-        )
+        stored <- typed_field(env, name)
+        if (is.null(stored)) {
+          describe_unevaluated(
+            "active",
+            "active binding",
+            activeBindingFunction(name, env)
+          )
+        } else {
+          describe(function() .subset2(env, stored), deadline)
+        }
       } else if (is_missing_arg(env, name)) {
         describe_unevaluated("missing", "missing argument")
       } else {
@@ -158,9 +201,146 @@ children_environment <- function(env, hidden) {
   )
 }
 
+# What objects set apart from their public fields: their methods, and what is
+# private, each an environment and names in it. An empty list for other
+# environments.
+object_groups <- function(x) {
+  groups <- list()
+  if (isS4(x)) {
+    env <- as.environment(x)
+    groups$methods <- group(env, method_names(env, is_ref_method))
+  } else if (inherits(x, "R6")) {
+    groups$methods <- group(x, method_names(x, is_r6_method))
+    enclosure <- ordinary_value(x, ".__enclos_env__")
+    private <- if (is.environment(enclosure)) {
+      ordinary_value(enclosure, "private")
+    }
+    if (is.environment(private)) {
+      names <- sort_names(ls(private, all.names = TRUE, sorted = FALSE))
+      methods <- method_names(private, is_r6_method)
+      groups$private <- group(private, c(setdiff(names, methods), methods))
+    }
+  }
+  groups[vapply(groups, function(g) length(g$names) > 0L, NA)]
+}
+
+group <- function(env, names) {
+  structure(list(env = env, names = names), class = "jupyter_variables_group")
+}
+
+# Not the name of a field, or one that would be hard to write.
+group_key <- function(name) paste0("<", name, ">")
+
+describe_group <- function(group, name) {
+  value <- names_text(group$names)
+  list(
+    kind = "environment",
+    type = sprintf("%s [%d]", name, length(group$names)),
+    value = value$text,
+    truncated = if (value$truncated) TRUE,
+    has_children = TRUE
+  )
+}
+
+method_names <- function(env, is_method) {
+  names <- sort_names(ls(env, all.names = TRUE, sorted = FALSE))
+  names[vapply(names, function(name) is_method(env, name), NA)]
+}
+
+# R6 locks its methods, and not fields that hold a function.
+is_r6_method <- function(env, name) {
+  is_ordinary(env, name) &&
+    bindingIsLocked(name, env) &&
+    is.function(.subset2(env, name))
+}
+
+is_ref_method <- function(env, name) {
+  is_ordinary(env, name) && inherits(.subset2(env, name), "refMethodDef")
+}
+
+# Whether a variable can be read without evaluating anything.
+is_ordinary <- function(env, name) {
+  !identical(name, "...") &&
+    exists(name, envir = env, inherits = FALSE) &&
+    !rlang::env_binding_are_lazy(env, name) &&
+    !rlang::env_binding_are_active(env, name)
+}
+
+ordinary_value <- function(env, name) {
+  if (is_ordinary(env, name)) .subset2(env, name)
+}
+
+# Fields that a reference class declares with a type are active bindings, made
+# by R to check the type. This is the name of the variable that has the value,
+# or NULL for other active bindings.
+typed_field <- function(env, name) {
+  if (inherits(activeBindingFunction(name, env), "defaultBindingFunction")) {
+    stored <- paste0(".->", name)
+    if (is_ordinary(env, stored)) stored
+  }
+}
+
 # Objects of reference classes are S4 objects around their environment.
 bare_environment <- function(env) {
   if (isS4(env)) as.environment(env) else env
+}
+
+# S7 objects that extend a vector or a list: their properties, then the
+# elements. S7 writes properties with an @.
+children_s7_data <- function(x) {
+  names <- s7_data_names(x)
+  n <- length(names)
+  elements <- children_s7_elements(x)
+  list(
+    total = n + elements$total,
+    key = function(i) {
+      if (i <= n) paste0("@", names[[i]]) else elements$key(i - n)
+    },
+    name = function(i) {
+      if (i <= n) paste0("@", names[[i]]) else elements$name(i - n)
+    },
+    describe = function(i, deadline) {
+      if (i <= n) {
+        describe(function() attr(x, names[[i]], TRUE), deadline)
+      } else {
+        elements$describe(i - n, deadline)
+      }
+    }
+  )
+}
+
+# Whether x is an S7 object that extends a base type, with properties.
+is_s7_data <- function(x) {
+  inherits(x, "S7_object") &&
+    typeof(x) != "object" &&
+    !is.environment(x) &&
+    !inherits(x, "data.frame") &&
+    length(s7_data_names(x)) > 0L
+}
+
+# The attributes that its class declares: others, such as names, are the
+# vector's. None when S7 isn't loaded, as for an object that was just read.
+s7_data_names <- function(x) {
+  if (!isNamespaceLoaded("S7")) {
+    return(character())
+  }
+  class <- S7::S7_class(x)
+  intersect(names(S7::prop(class, "properties")), names(attributes(x)))
+}
+
+# The elements of what it extends, read in place: without its class, it would
+# be a copy.
+children_s7_elements <- function(x) {
+  if (is.function(x) || is.language(x)) {
+    return(list(total = 0L))
+  }
+  unnamed <- if (typeof(x) == "list") "[[%d]]" else "[%d]"
+  children_indexed(
+    raw_length(x),
+    attr(x, "names", TRUE),
+    unnamed,
+    function(i) .subset2(x, i)
+  )
 }
 
 children_named <- function(names, get) {
@@ -197,18 +377,26 @@ element_name <- function(names, i, unnamed) {
 # The value of x with a key, in a list, or NULL.
 child_at <- function(x, key) {
   type <- container(x)
+  if (type == "group") {
+    names <- .subset2(x, "names")
+    return(if (key %in% names) binding_at(.subset2(x, "env"), key))
+  }
   if (type == "environment") {
-    x <- bare_environment(x)
-    if (
-      identical(key, "...") ||
-        !exists(key, envir = x, inherits = FALSE) ||
-        rlang::env_binding_are_lazy(x, key) ||
-        rlang::env_binding_are_active(x, key) ||
-        is_missing_arg(x, key)
-    ) {
-      return(NULL)
+    groups <- object_groups(x)
+    found <- match(key, group_key(names(groups)))
+    if (length(groups) && !is.na(found)) {
+      return(list(groups[[found]]))
     }
-    return(list(.subset2(x, key)))
+    return(binding_at(bare_environment(x), key))
+  }
+  if (type == "S7_data") {
+    if (startsWith(key, "@")) {
+      key <- substring(key, 2L)
+      return(if (key %in% s7_data_names(x)) list(attr(x, key, TRUE)))
+    }
+    i <- suppressWarnings(as.numeric(key))
+    n <- children_s7_elements(x)$total
+    return(if (i %in% seq_len(n)) list(.subset2(x, i)))
   }
   if (type == "S4") {
     return(if (key %in% methods::slotNames(x)) list(methods::slot(x, key)))
@@ -229,6 +417,20 @@ child_at <- function(x, key) {
     },
     atomic = if (i <= length(x)) list(element_at(x, i))
   )
+}
+
+# The value of a variable, in a list, or NULL when it isn't evaluated.
+binding_at <- function(env, name) {
+  if (
+    !identical(name, "...") &&
+      exists(name, envir = env, inherits = FALSE) &&
+      rlang::env_binding_are_active(env, name)
+  ) {
+    name <- typed_field(env, name)
+  }
+  if (!is.null(name) && is_ordinary(env, name) && !is_missing_arg(env, name)) {
+    list(.subset2(env, name))
+  }
 }
 
 # Whether an argument of a function's frame was not given. Reading it is not
@@ -344,6 +546,7 @@ has_children <- function(x) {
     environment = length(ls(x, sorted = FALSE)) > 0L,
     S4 = length(methods::slotNames(x)) > 0L,
     S7 = length(s7_names(x)) > 0L,
+    S7_data = TRUE,
     list = raw_length(x) > 0L,
     matrix = length(x) > 0L,
     atomic = length(x) > 1L
@@ -365,7 +568,8 @@ kind_of <- function(x) {
     container(x),
     environment = if (is.object(x)) "object" else "environment",
     S4 = ,
-    S7 = "object",
+    S7 = ,
+    S7_data = "object",
     list = if (is.object(x)) "object" else "list",
     matrix = "table",
     atomic = if (length(x) != 1L || is.object(x)) {
@@ -443,11 +647,22 @@ value_of <- function(x) {
       if (nzchar(name)) {
         text(name)
       } else {
-        names_text(sort(ls(x, sorted = FALSE), method = "radix"))
+        # What an object is, more than what it does.
+        names <- ls(x, sorted = FALSE)
+        fields <- setdiff(names, object_groups(x)$methods$names)
+        names_text(sort_names(if (length(fields)) fields else names))
       }
     },
     S4 = names_text(methods::slotNames(x)),
     S7 = names_text(s7_names(x)),
+    S7_data = if (typeof(x) %in% c("list", "expression")) {
+      list_text(x)
+    } else if (typeof(x) %in% atomic_types) {
+      n <- length(x)
+      atomic_text(.subset(x, seq_len(min(n, max_elements + 1L))), n)
+    } else {
+      code_text(x)
+    },
     list = list_text(x),
     matrix = ,
     atomic = {
@@ -588,7 +803,9 @@ count_bytes <- function(x, counter) {
   } else if (type %in% atomic_types) {
     n <- length(x)
     if (type == "character") {
-      counter$budget <- counter$budget - n / 10
+      # object.size() reads each string, which vectors that make theirs when
+      # asked (ALTREP: as.character(1:n), files read lazily) then keep.
+      counter$budget <- counter$budget - 10 * n
     }
     counter$bytes <- counter$bytes + 48 + n * element_bytes[[type]]
   }

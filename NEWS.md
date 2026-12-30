@@ -20,3 +20,15 @@
   xeus-r 1.1.0 (#2).
 
 * Promises and active bindings show their code, still without evaluating them.
+
+* The panel also browses the search path: the attached packages, and what
+  `attach()` added.
+
+* Objects show better (#4): the methods and the private fields of R6 objects are
+  apart from their public fields, fields that a reference class declares with a
+  type have their value, and S7 objects that extend a base type have their
+  properties.
+
+* The size of character vectors of more than about 1000 strings is a lower bound.
+  Measuring it reads all the strings, which vectors that make them when asked
+  (ALTREP) then keep.
