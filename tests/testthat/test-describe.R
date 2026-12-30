@@ -316,3 +316,14 @@ test_that("strings that R makes when asked aren't all made", {
   expect_lt(used() - before, 2e6)
   expect_true(out$size_is_minimum)
 })
+
+test_that("what a package hasn't loaded yet isn't loaded", {
+  env <- new.env()
+  code <- quote(lazyLoadDBfetch(key, datafile, compressed, envhook))
+  eval(bquote(delayedAssign("f", .(code), assign.env = env)))
+  out <- describe_children(env)$variables[[1L]]
+  expect_identical(out$kind, "promise")
+  expect_identical(out$type, "not loaded yet")
+  expect_identical(out$value, "")
+  expect_true(rlang::env_binding_are_lazy(env, "f"))
+})

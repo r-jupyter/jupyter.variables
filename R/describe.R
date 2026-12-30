@@ -180,7 +180,7 @@ children_bindings <- function(env, names) {
       if (name == "...") {
         describe_unevaluated("dots", "...")
       } else if (lazy[[name]]) {
-        describe_unevaluated("promise", "promise", promise_code(env, name))
+        describe_promise(promise_code(env, name))
       } else if (active[[name]]) {
         stored <- typed_field(env, name)
         if (is.null(stored)) {
@@ -492,6 +492,16 @@ describe_unevaluated <- function(kind, type, code = NULL) {
     out$truncated <- TRUE
   }
   out
+}
+
+# Packages load their functions and data when they are first used, by promises
+# whose code says nothing of them.
+describe_promise <- function(code) {
+  if (is.call(code) && identical(code[[1L]], quote(lazyLoadDBfetch))) {
+    describe_unevaluated("promise", "not loaded yet")
+  } else {
+    describe_unevaluated("promise", "promise", code)
+  }
 }
 
 # The expression of a promise, without evaluating it. NULL in the global

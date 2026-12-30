@@ -22,7 +22,8 @@
 * Promises and active bindings show their code, still without evaluating them.
 
 * The panel also browses the search path: the attached packages, and what
-  `attach()` added.
+  `attach()` added. What a package loads when it is first used shows as not
+  loaded yet.
 
 * Objects show better (#4): the methods and the private fields of R6 objects are
   apart from their public fields, fields that a reference class declares with a
