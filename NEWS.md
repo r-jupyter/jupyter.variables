@@ -36,3 +36,5 @@
 
 * Listing data frames of duckplyr doesn't run their query: they show their
   columns, as not computed yet.
+* Plots of ggplot2 show as their mapping and layers, and layers as the call that
+  made them. Methods of ggproto objects are apart.

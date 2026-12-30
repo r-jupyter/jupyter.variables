@@ -28,6 +28,7 @@ Suggests:
     dplyr,
     duckdb,
     duckplyr,
+    ggplot2 (>= 4.0.0),
     jsonlite,
     R6,
     S7,

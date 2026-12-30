@@ -13,6 +13,7 @@ shows them, and defines the protocol in its PROTOCOL.md.
 
 - `R/describe.R`: describes values, and what they hold. It knows nothing of
   comms: a debugger or inspection could use it too.
+- `R/ggplot.R`: the summaries of plots and layers of ggplot2.
 - `R/frontend.R`: the comm of the protocol, which answers the requests of
   frontends. The scopes, such as the global environment, are in `scopes()`.
 - `R/updates.R`: what R sends while a cell runs, after each top-level
