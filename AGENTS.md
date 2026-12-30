@@ -51,7 +51,8 @@ sends: update it when descriptions change.
   vector: it copies it.
 - **ALTREP vectors stay lazy.** Read a few elements, with `.subset()`, never all
   of them: `object.size()` reads every string. `.Internal(inspect())` doesn't show
-  the strings that a deferred vector keeps: measure memory.
+  the strings that a deferred vector keeps: measure memory. For a duckplyr
+  data frame, `nrow()` or the length of a column runs a query.
 - **Classes aren't trusted.** Use `.subset2()`, `attr(x, , TRUE)` and `typeof()`
   rather than generics. `format()` is called on the first elements of a vector
   with a class, and a failure is a description, not an error.

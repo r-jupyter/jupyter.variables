@@ -33,3 +33,6 @@
 * The size of character vectors of more than about 1000 strings is a lower bound.
   Measuring it reads all the strings, which vectors that make them when asked
   (ALTREP) then keep.
+
+* Listing data frames of duckplyr doesn't run their query: they show their
+  columns, as not computed yet.

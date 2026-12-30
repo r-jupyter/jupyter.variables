@@ -56,6 +56,8 @@ resolve_path <- function(x, path) {
 container <- function(x) {
   if (inherits(x, "jupyter_variables_group")) {
     "group"
+  } else if (is_lazy_table(x)) {
+    "lazy_table"
   } else if (is_s7_data(x)) {
     "S7_data"
   } else if (is.function(x)) {
@@ -92,6 +94,17 @@ children <- function(x, hidden = FALSE) {
     environment = children_environment(x, hidden),
     group = children_bindings(.subset2(x, "env"), .subset2(x, "names")),
     S7_data = children_s7_data(x),
+    lazy_table = {
+      names <- attr(x, "names", TRUE)
+      list(
+        total = length(names),
+        key = function(i) index_key(i),
+        name = function(i) element_name(names, i, "[[%d]]"),
+        describe = function(i, deadline) {
+          describe_unevaluated("promise", "not computed yet")
+        }
+      )
+    },
     S4 = {
       slots <- methods::slotNames(x)
       children_named(slots, function(name) methods::slot(x, name))
@@ -129,6 +142,12 @@ children <- function(x, hidden = FALSE) {
     },
     none = list(total = 0L)
   )
+}
+
+# Data frames of duckplyr are queries, that asking for a number of rows, or for
+# the length of a column, runs. R can't tell if one has run already.
+is_lazy_table <- function(x) {
+  inherits(x, "duckplyr_df")
 }
 
 children_environment <- function(env, hidden) {
@@ -398,6 +417,9 @@ child_at <- function(x, key) {
     n <- children_s7_elements(x)$total
     return(if (i %in% seq_len(n)) list(.subset2(x, i)))
   }
+  if (type == "lazy_table") {
+    return(NULL)
+  }
   if (type == "S4") {
     return(if (key %in% methods::slotNames(x)) list(methods::slot(x, key)))
   }
@@ -557,6 +579,7 @@ has_children <- function(x) {
     S4 = length(methods::slotNames(x)) > 0L,
     S7 = length(s7_names(x)) > 0L,
     S7_data = TRUE,
+    lazy_table = length(attr(x, "names", TRUE)) > 0L,
     list = raw_length(x) > 0L,
     matrix = length(x) > 0L,
     atomic = length(x) > 1L
@@ -609,14 +632,19 @@ atomic_label <- function(x) {
   )
 }
 
+dims_text <- function(...) {
+  paste0("[", paste(c(...), collapse = " \u00d7 "), "]")
+}
+
 type_of <- function(x) {
   if (is.null(x)) {
     return("NULL")
   }
   type <- container(x)
   class <- class(x)[[1L]]
-  dims <- function(...) {
-    paste0("[", paste(index_key(c(...)), collapse = " \u00d7 "), "]")
+  dims <- function(...) dims_text(index_key(c(...)))
+  if (type == "lazy_table") {
+    return(paste(class, dims_text("?", length(attr(x, "names", TRUE)))))
   }
   if (inherits(x, "data.frame")) {
     rows <- .row_names_info(x, 2L)
@@ -781,7 +809,11 @@ clean_text <- function(x) {
 # it all would take long: object.size() visits each string and each element of
 # lists. NULL for environments, whose content isn't counted.
 size_of <- function(x, deadline = Inf) {
-  if (is.environment(x) || typeof(x) %in% c("externalptr", "weakref")) {
+  if (
+    is.environment(x) ||
+      typeof(x) %in% c("externalptr", "weakref") ||
+      is_lazy_table(x)
+  ) {
     return(NULL)
   }
   late <- proc.time()[["elapsed"]] > deadline
@@ -800,7 +832,10 @@ size_of <- function(x, deadline = Inf) {
 # Not a closure in size_of(): it would keep a reference to the value.
 count_bytes <- function(x, counter) {
   type <- typeof(x)
-  if (type %in% c("list", "expression")) {
+  if (is_lazy_table(x)) {
+    # object.size() of what holds it would run it.
+    counter$budget <- -1
+  } else if (type %in% c("list", "expression")) {
     n <- raw_length(x)
     counter$budget <- counter$budget - n
     counter$bytes <- counter$bytes + 48 + 8 * n

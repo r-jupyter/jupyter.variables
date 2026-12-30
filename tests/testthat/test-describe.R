@@ -327,3 +327,38 @@ test_that("what a package hasn't loaded yet isn't loaded", {
   expect_identical(out$value, "")
   expect_true(rlang::env_binding_are_lazy(env, "f"))
 })
+
+test_that("tables that are queries aren't run", {
+  # As duckplyr's, whose row names and columns run the query when they are read.
+  lazy <- structure(
+    list(a = 1:3, b = 4:6),
+    class = c("duckplyr_df", "data.frame"),
+    row.names = 1:3
+  )
+  out <- described(lazy)
+  expect_identical(out$kind, "table")
+  expect_identical(out$type, "duckplyr_df [? \u00d7 2]")
+  expect_identical(out$value, "a, b")
+  expect_null(out$size)
+  expect_identical(held(lazy), c("a not computed yet", "b not computed yet"))
+  expect_null(resolve_path(lazy, "1"))
+  expect_true(described(list(1, lazy))$size_is_minimum)
+
+  skip_if_not_installed("duckplyr")
+  query <- duckplyr::duckdb_tibble(a = 1:3, .prudence = "lavish")
+  query <- dplyr::filter(query, a > 1)
+  has_run <- function() {
+    rel <- getNamespace("duckdb")$rel_from_altrep_df
+    is.null(tryCatch(
+      rel(query, allow_materialized = FALSE),
+      error = function(cnd) NULL
+    ))
+  }
+  described(query)
+  held(query)
+  held(list(query))
+  described(list(query))
+  expect_false(has_run())
+  nrow(query)
+  expect_true(has_run())
+})
