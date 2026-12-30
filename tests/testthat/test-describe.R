@@ -8,7 +8,7 @@ test_that("promises, active bindings and missing arguments aren't evaluated", {
     c("dots", "active", "promise", "missing")
   )
   for (name in c("...", "active", "given", "missing", "nothing")) {
-    expect_null(resolve_path(env, name))
+    expect_null(visit(env, name, list))
   }
   expect_true(rlang::env_binding_are_lazy(env, "given"))
 })
@@ -142,8 +142,8 @@ test_that("vectors hold their elements, and matrices their columns", {
   )
   m <- matrix(1:4, 2, dimnames = list(NULL, c("a", "")))
   expect_identical(held(m), c("a int [2] 1 2", "[, 2] int [2] 3 4"))
-  expect_identical(resolve_path(m, "2"), list(3:4))
-  expect_null(resolve_path(m, "3"))
+  expect_identical(visit(m, "2", list), list(3:4))
+  expect_null(visit(m, "3", list))
 })
 
 test_that("a class's own methods aren't trusted", {
@@ -165,7 +165,7 @@ test_that("S4, S7, R6 and reference class objects hold their fields", {
   s4 <- methods::new("JvS4", k = 1)
   expect_identical(described(s4)$kind, "object")
   expect_identical(held(s4), "k dbl 1")
-  expect_identical(resolve_path(s4, "k"), list(1))
+  expect_identical(visit(s4, "k", list), list(1))
 
   JvRef <- methods::setRefClass("JvRef", fields = "u", where = env)
   expect_identical(held(JvRef$new(u = 1)), "u dbl 1")
@@ -235,14 +235,14 @@ test_that("methods and private fields of R6 objects are apart", {
     )
   )
   expect_identical(described(x)$value, "b, callback")
-  private <- resolve_path(x, "<private>")[[1L]]
+  private <- visit(x, "<private>", list)[[1L]]
   expect_identical(
     held(private),
     c(".secret dbl 2", "late NULL NULL", "go function function()")
   )
-  expect_identical(resolve_path(x, c("<private>", ".secret")), list(2))
-  expect_null(resolve_path(x, c("<private>", "nothing")))
-  methods <- resolve_path(x, "<methods>")[[1L]]
+  expect_identical(visit(x, c("<private>", ".secret"), list), list(2))
+  expect_null(visit(x, c("<private>", "nothing"), list))
+  methods <- visit(x, "<methods>", list)[[1L]]
   expect_identical(
     held(methods),
     c("clone function function(deep = FALSE)", "run function function()")
@@ -271,8 +271,8 @@ test_that("typed fields of reference classes have their value", {
   expect_identical(out[2:3], c("u dbl 1", "v list [2] 2, 3"))
   expect_match(out[[1]], "^computed active binding")
   expect_match(out[[4]], "^methods methods .*hey")
-  expect_identical(resolve_path(x, c("v", "2")), list(3))
-  expect_null(resolve_path(x, "computed"))
+  expect_identical(visit(x, c("v", "2"), list), list(3))
+  expect_null(visit(x, "computed", list))
 })
 
 test_that("S7 objects over a base type have properties and elements", {
@@ -292,10 +292,10 @@ test_that("S7 objects over a base type have properties and elements", {
   expect_identical(described(x)$kind, "object")
   expect_identical(described(x)$value, "1 2")
   expect_identical(held(x), c("@unit chr \"m\"", "a dbl 1", "b dbl 2"))
-  expect_identical(resolve_path(x, "@unit"), list("m"))
-  expect_identical(resolve_path(x, "2"), list(2))
-  expect_null(resolve_path(x, "3"))
-  expect_null(resolve_path(x, "@computed"))
+  expect_identical(visit(x, "@unit", list), list("m"))
+  expect_identical(visit(x, "2", list), list(2))
+  expect_null(visit(x, "3", list))
+  expect_null(visit(x, "@computed", list))
 
   x <- extend(S7::class_list)(list(1:3), unit = "m")
   expect_identical(held(x), c("@unit chr \"m\"", "[[1]] int [3] 1 2 3"))
@@ -341,7 +341,7 @@ test_that("tables that are queries aren't run", {
   expect_identical(out$value, "a, b")
   expect_null(out$size)
   expect_identical(held(lazy), c("a not computed yet", "b not computed yet"))
-  expect_null(resolve_path(lazy, "1"))
+  expect_null(visit(lazy, "1", list))
   expect_true(described(list(1, lazy))$size_is_minimum)
 
   skip_if_not_installed("duckplyr")

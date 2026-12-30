@@ -36,5 +36,10 @@
 
 * Listing data frames of duckplyr doesn't run their query: they show their
   columns, as not computed yet.
+
+* The panel previews the selected variable: the first rows of a data frame or a
+  matrix, the source of a function, a whole string, the elements of a vector, the
+  code of a plot, or the outline of a list or an object.
+
 * Plots of ggplot2 show as their mapping and layers, and layers as the call that
   made them. Methods of ggproto objects are apart.

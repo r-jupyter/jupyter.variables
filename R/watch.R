@@ -327,11 +327,7 @@ frames_send <- function(always = FALSE) {
   for (id in names(updates$views)) {
     view <- updates$views[[id]]
     view$nodes <- c(roots, view$nodes)
-    nodes <- list_nodes(view)
-    if (!identical(nodes, view$sent)) {
-      updates$views[[id]]$sent <- nodes
-      frontend_send(list(method = "update", watch = id, nodes = nodes))
-    }
+    updates_send_view(id, view)
   }
   frames$budget <- frames$budget - (elapsed() - start)
   invisible(TRUE)

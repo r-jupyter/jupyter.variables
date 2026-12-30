@@ -24,12 +24,47 @@ plot_code <- function(x) {
     function(i) layer_name(.subset2(layers, i)),
     ""
   )
-  parts <- c(mapping_code(attr(x, "mapping", TRUE)), shown)
+  parts <- c(mapping_code(attr(x, "mapping", TRUE)), shown, facet_name(x))
+  text(paste(parts, collapse = " + "), n > max_elements)
+}
+
+facet_name <- function(x) {
   facet <- class(attr(x, "facet", TRUE))[[1L]]
   if (startsWith(facet, "Facet") && facet != "FacetNull") {
-    parts <- c(parts, tolower(sub("^Facet", "facet_", facet)))
+    tolower(sub("^Facet", "facet_", facet))
   }
-  text(paste(parts, collapse = " + "), n > max_elements)
+}
+
+# The code of a plot, with a line for each layer and its arguments, or that of
+# a layer. NULL as for ggplot_code().
+ggplot_lines <- function(x) {
+  if (inherits(x, "LayerInstance") && is.environment(x)) {
+    return(layer_lines(x))
+  }
+  layers <- if (inherits(x, "ggplot2::ggplot")) attr(x, "layers", TRUE)
+  if (typeof(layers) != "list") {
+    return(NULL)
+  }
+  parts <- list(mapping_code(attr(x, "mapping", TRUE)))
+  for (i in seq_len(min(raw_length(layers), preview_lines))) {
+    layer <- .subset2(layers, i)
+    lines <- layer_lines(layer)
+    parts <- c(parts, list(if (is.null(lines)) layer_name(layer) else lines))
+  }
+  parts <- c(parts, as.list(facet_name(x)))
+  last <- length(parts)
+  unlist(lapply(seq_along(parts), function(i) {
+    lines <- parts[[i]]
+    if (i < last) {
+      lines[[length(lines)]] <- paste(lines[[length(lines)]], "+")
+    }
+    if (i > 1L) paste0("  ", lines) else lines
+  }))
+}
+
+layer_lines <- function(layer) {
+  code <- if (is.environment(layer)) ordinary_value(layer, "constructor")
+  if (is.call(code)) deparse(code, nlines = max_lines)
 }
 
 mapping_code <- function(mapping) {
