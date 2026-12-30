@@ -15,6 +15,7 @@ shows them, and defines the protocol in its PROTOCOL.md.
   comms: a debugger or inspection could use it too.
 - `R/preview.R`: more of one value: the first rows of a table, code, or an
   outline. With the rules of describe.R, so never `str()` or `print()`.
+- `R/code.R`: the variables that the code of cells defines and uses.
 - `R/ggplot.R`: the summaries of plots and layers of ggplot2.
 - `R/frontend.R`: the comm of the protocol, which answers the requests of
   frontends. The scopes, such as the global environment, are in `scopes()`.

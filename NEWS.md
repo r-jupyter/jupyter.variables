@@ -41,5 +41,8 @@
   matrix, the source of a function, a whole string, the elements of a vector, the
   code of a plot, or the outline of a list or an object.
 
+* The panel links a variable to the cells that define and use it. R reads their
+  code for that, without running it.
+
 * Plots of ggplot2 show as their mapping and layers, and layers as the call that
   made them. Methods of ggproto objects are apart.

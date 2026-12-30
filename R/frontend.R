@@ -182,9 +182,11 @@ list_result <- function(data) {
   )
   content <- view_content(view)
   updates_watch(data$watch, view, content)
+  code <- code_links(data$code)
   c(
     list(method = "list-result", request = data$request, status = "ok"),
-    content
+    content,
+    if (!is.null(code)) list(code = code)
   )
 }
 
