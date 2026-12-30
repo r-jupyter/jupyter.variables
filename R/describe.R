@@ -228,6 +228,9 @@ object_groups <- function(x) {
   if (isS4(x)) {
     env <- as.environment(x)
     groups$methods <- group(env, method_names(env, is_ref_method))
+  } else if (inherits(x, "ggproto")) {
+    # `super` is a function too, that finds the parent.
+    groups$methods <- group(x, method_names(x, is_function))
   } else if (inherits(x, "R6")) {
     groups$methods <- group(x, method_names(x, is_r6_method))
     enclosure <- ordinary_value(x, ".__enclos_env__")
@@ -271,6 +274,10 @@ is_r6_method <- function(env, name) {
   is_ordinary(env, name) &&
     bindingIsLocked(name, env) &&
     is.function(.subset2(env, name))
+}
+
+is_function <- function(env, name) {
+  is_ordinary(env, name) && is.function(.subset2(env, name))
 }
 
 is_ref_method <- function(env, name) {
@@ -677,6 +684,10 @@ value_of <- function(x) {
   }
   if (inherits(x, "POSIXlt")) {
     x <- as.POSIXct(x)
+  }
+  code <- ggplot_code(x)
+  if (!is.null(code)) {
+    return(code)
   }
   switch(
     container(x),
